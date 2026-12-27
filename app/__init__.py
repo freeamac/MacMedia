@@ -2,6 +2,7 @@ from dotenv import load_dotenv
 import logging
 import os
 
+from fasteners import InterProcessLock
 from flask import Flask
 from flask_bootstrap import Bootstrap5
 from flask_login import LoginManager
@@ -151,8 +152,11 @@ def create_app(name=None):
 
     # Load in test/demo data if we do not have tables set up.
     # This is required in all in memory db environments and
-    # first time instantiation of other persistent db engines
-    with app.app_context():
+    # first time instantiation of other persistent db engines.
+    # Several gunicorn workers can get here at the same time. The first
+    # one sets up everything, and the others wait until it is complete.
+    db_setup_lock = InterProcessLock(os.path.join(app.instance_path, 'db_setup.lock'))
+    with app.app_context(), db_setup_lock:
         inspector = inspect(db.engine)
         if not inspector.has_table('USERS'):
             logger.info('In DB change code chanegs')
